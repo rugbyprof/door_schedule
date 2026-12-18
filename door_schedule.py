@@ -1,19 +1,138 @@
 #!/usr/bin/env python3
-"""Faculty door schedule generator.
+"""
+===============================================================================
+ door_schedule.py -- faculty door schedule generator
+===============================================================================
 
-    python3 door_schedule.py spring2027.yaml                 # svg + pdf + png next to the yaml
-    python3 door_schedule.py spring2027.yaml -o door.pdf     # format from the extension
-    python3 door_schedule.py spring2027.yaml --format png --theme navy --start 8am --end 6pm
-    python3 door_schedule.py spring2027.yaml --color accent=#0066CC --color head=#222222
+ Turns one small YAML file per semester into a printable 10in x 8in (landscape)
+ door schedule: MWF grid on the left, TTh grid on the right, classes as coloured
+ blocks, office hours as gold hatched blocks, online classes in a banner, and an
+ office-hours card with an automatic hours-per-week total.
 
-Colours: start from the theme (YAML theme: or --theme), then apply the YAML colors:
-block, then any --color KEY=VALUE flags. Keys are those in THEMES below.
+ See README.md for the full guide with examples and troubleshooting.
 
-Page is 10in x 8in landscape (1 SVG unit = 0.01 in). Needs PyYAML; PDF/PNG need cairosvg.
-Works on Python 3.8+.
+-------------------------------------------------------------------------------
+ SETUP (once)
+-------------------------------------------------------------------------------
+   python3 -m venv .doorvenv && source .doorvenv/bin/activate
+   pip install -r requirements.txt       # PyYAML + CairoSVG
+   brew install cairo                    # macOS only; CairoSVG needs it
+
+ PyYAML is required. CairoSVG is only needed for PDF and PNG output. Without
+ it, --format svg still works. Python 3.8+.
+
+-------------------------------------------------------------------------------
+ USAGE
+-------------------------------------------------------------------------------
+   python3 door_schedule.py spring2027.yaml              # .svg + .pdf + .png
+   python3 door_schedule.py spring2027.yaml -o door.pdf  # one file; format from extension
+   python3 door_schedule.py spring2027.yaml -o out/door  # base name -> all three formats
+   python3 door_schedule.py spring2027.yaml --format svg
+   python3 door_schedule.py spring2027.yaml --theme navy --start 7:30am --end 6pm
+   python3 door_schedule.py spring2027.yaml --color accent=#0066CC --color head=#222222
+
+   -o, --output PATH     output file, or a base name with no extension.
+                         Default: next to the YAML, same base name.
+   --format FMT          svg | pdf | png | all. Default: -o's extension, else all.
+   --theme NAME          msu | navy. Beats theme: in the YAML. Default msu.
+   --color KEY=VALUE     override one theme colour; repeatable. Beats colors: in
+                         the YAML. For the course palette: courses=#AAA,#BBB,...
+   --start / --end TIME  first / last grid row. Beats grid: in the YAML.
+                         Default 8am / 5pm.
+
+ Warnings (unknown keys, bad colours, classes outside the grid) go to stderr;
+ the page is still written. An unreadable time stops the run with a ValueError
+ that quotes the bad value.
+
+-------------------------------------------------------------------------------
+ YAML KEYS  (only name, term and courses are really needed)
+-------------------------------------------------------------------------------
+   name, term          used in the default title: "<name>'s <term> Schedule
+                       and Office Hours" (just an apostrophe if name ends in s)
+   office, email,      joined with dots into the subtitle line
+   phone
+   theme               msu | navy
+   colors              per-key colour overrides (see COLOURS below)
+   courses             list of classes, each with:
+                         num, title, room      (all text, all optional)
+                         days, time            e.g. TR, 12:30pm-1:50pm
+                         start, end            instead of time
+                         online: true          -> ONLINE banner (so does no days)
+                         color: "#RRGGBB"      this class only
+   office_hours        list of {days, time} (or start/end), optional badge: TBD
+   office_hours_room   shown on the office-hours card (default: office)
+   grid                {start: 8am, end: 5pm, step: 30}; step = minutes per row
+   title, subtitle     replace the generated title / subtitle
+   online_note         second line of the ONLINE banner
+   footer              small line at the bottom of the page
+
+-------------------------------------------------------------------------------
+ HOW DAYS AND TIMES ARE READ
+-------------------------------------------------------------------------------
+   Days   MWF  MW  TR  TTh  T/Th  Tue/Thu  "Mon, Wed"  Thursday ... -> M T W R F
+          Weekdays only; other letters are ignored with a warning.
+   Times  12:30pm-1:50pm   1230-1350   1:00-3:00pm   2 to 3pm   11:00-12:20
+          * 3-4 bare digits are 24-hour: 0800, 1530. So "100-215" means 1:00am!
+          * A bare h:mm from 12:00 to 7:59 is pm; 8:00 to 11:59 is am.
+          * "1:00-3:00pm": the start borrows the end's am/pm if that makes sense.
+   YAML   Times need no quotes (the loader keeps 12:30 and 0800 as text).
+          Quote titles that contain ": " and every hex colour ("#840028"),
+          because YAML treats an unquoted # as the start of a comment.
+
+-------------------------------------------------------------------------------
+ COLOURS
+-------------------------------------------------------------------------------
+ Layering: the theme dict in THEMES, then YAML colors:, then --color flags.
+ Each layer replaces only the keys it names.
+
+   head        top stripe, MWF/TTh pills, day header bars
+   accent      short bar under the subtitle
+   title       title text
+   head_muted  "Time" label in the header bars
+   ink         main text: hour labels, class titles
+   muted       subtitle, half-hour labels, am/pm, class times, online note
+   line        grid lines           zebra   shading of on-the-hour rows
+   frame       border of each grid  footer  footer text
+   courses     palette (list) for classes with no color:, used in order, repeats
+   online      default colour of the ONLINE banner
+   oh_stroke   dashed border of office-hour blocks and card
+   oh_text     office-hour text
+   oh_bg       office-hour hatch background
+   oh_hatch    office-hour hatch stripes
+   badge       pill behind an office-hour badge (e.g. TBD)
+
+ courses, online and per-class color: must be hex (#RGB or #RRGGBB), because
+ lighter/darker shades are computed from them: block fill = 86% tint, class
+ number = 25% shade. Every other key takes any SVG colour (navy, rgb(...), ...).
+ To add a theme, copy one of the THEMES entries under a new name; --theme
+ picks it up automatically.
+
+-------------------------------------------------------------------------------
+ LAYOUT NOTES
+-------------------------------------------------------------------------------
+ * 1 SVG unit = 0.01 in (viewBox 1000 x 800). PNG is rendered 2000 px wide.
+ * Row height = min(34, 551 / number_of_rows), so longer days mean thinner rows.
+ * Class block text: number + room + time always; title gets 2 lines on tall
+   blocks (75-80 min at the default grid), 1 on medium, none on 50-minute
+   blocks; long titles are cut with an ellipsis.
+ * Office hours are drawn under classes. Overlaps are not detected.
+ * The ONLINE banner takes the first online class's colour. Several online
+   classes share one line, so keep titles short.
+ * Fonts: Inter if installed, else Helvetica Neue / Arial.
+
+-------------------------------------------------------------------------------
+ CODE MAP
+-------------------------------------------------------------------------------
+   THEMES                      colour themes (dicts keyed as in COLOURS)
+   PARSING   parse_days, parse_time, parse_range, _Loader (YAML w/o sexagesimal)
+             hex6, apply_colors, parse_color_args, load -> plain dict for render
+   DRAWING   render(d) -> SVG string; layout constants W, H, GROUPS, GRID_*
+   CLI       main(): argparse, writes SVG, converts to PDF/PNG with cairosvg
+===============================================================================
 """
 
 import argparse
+import itertools
 import re
 import sys
 from pathlib import Path
@@ -187,6 +306,22 @@ _Loader.add_implicit_resolver(
 )
 
 
+def hex6(val):
+    """'#abc' or '#AABBCC' -> '#AABBCC'; anything else -> None.
+
+    Course and online colours must be hex because the script derives lighter and
+    darker shades from them (see tint/shade). Other theme keys take any SVG colour.
+    """
+    m = re.fullmatch(r"#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})", str(val or "").strip())
+    if not m:
+        return None
+    h = m.group(1)
+    return "#" + (h if len(h) == 6 else "".join(c * 2 for c in h)).upper()
+
+
+HEX_ONLY = ("courses", "online")  # theme keys that must be hex colours
+
+
 def apply_colors(theme, overrides, source):
     """Return a copy of theme with overrides (a dict of key -> colour) laid on top."""
     theme = dict(theme)
@@ -201,7 +336,14 @@ def apply_colors(theme, overrides, source):
         if key == "courses":
             if isinstance(val, str):
                 val = [v.strip() for v in val.split(",")]
-            val = [str(v) for v in (val or []) if v]
+            bad = [v for v in (val or []) if not hex6(v)]
+            if bad:
+                print(
+                    f"warning: {source}: 'courses' colours must be hex like \"#840028\"; "
+                    f"ignoring {bad}",
+                    file=sys.stderr,
+                )
+            val = [hex6(v) for v in (val or []) if hex6(v)]
             if not val:
                 print(
                     f"warning: {source}: 'courses' needs at least one colour", file=sys.stderr
@@ -213,8 +355,14 @@ def apply_colors(theme, overrides, source):
                 file=sys.stderr,
             )
             continue
+        elif key in HEX_ONLY and not hex6(val):
+            print(
+                f"warning: {source}: {key!r} must be a hex colour like \"#840028\", got {val!r}",
+                file=sys.stderr,
+            )
+            continue
         else:
-            val = str(val)
+            val = hex6(val) if key in HEX_ONLY else str(val)
         theme[key] = val
     return theme
 
@@ -232,7 +380,10 @@ def parse_color_args(pairs):
 
 def load(path, args):
     cfg = yaml.load(Path(path).read_text(encoding="utf-8"), Loader=_Loader) or {}
-    theme = THEMES[args.theme or cfg.get("theme", "msu")]
+    theme_name = args.theme or cfg.get("theme", "msu")
+    if theme_name not in THEMES:
+        sys.exit(f"unknown theme {theme_name!r}; choose from {', '.join(sorted(THEMES))}")
+    theme = THEMES[theme_name]
     theme = apply_colors(theme, cfg.get("colors"), "YAML colors")
     theme = apply_colors(theme, parse_color_args(args.color), "--color")
     name, term = cfg.get("name", "Instructor"), cfg.get("term", "")
@@ -246,7 +397,7 @@ def load(path, args):
             bits.append(str(cfg[k]))
     subtitle = cfg.get("subtitle") or "   \u00b7   ".join(bits)
 
-    courses, online, palette = [], [], iter(theme["courses"] * 3)
+    courses, online, palette = [], [], itertools.cycle(theme["courses"])
     for c in cfg.get("courses", []):
         days = parse_days(c.get("days"))
         entry = {
@@ -254,11 +405,20 @@ def load(path, args):
             "title": str(c.get("title", "")),
             "room": str(c.get("room", "") or ""),
         }
+        color = None
+        if "color" in c:
+            color = hex6(c.get("color"))
+            if not color:
+                print(
+                    f"warning: {entry['num']}: color must be hex like \"#840028\" "
+                    f"(quoted in YAML), got {c.get('color')!r}; using the theme colour",
+                    file=sys.stderr,
+                )
         if c.get("online") or not days:  # online: true, or no days => internet course
-            entry["color"] = c.get("color", theme["online"])
+            entry["color"] = color or theme["online"]
             online.append(entry)
             continue
-        entry["color"] = c.get("color") or next(palette)
+        entry["color"] = color or next(palette)
         entry["days"] = days
         entry["start"], entry["end"] = parse_range(c)
         courses.append(entry)
@@ -374,7 +534,7 @@ def render(d):
             day_x[dy] = g["x"] + TIME_W + i * DAY_W
 
     o = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="8in" height="6in" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="10in" height="8in" '
         f'viewBox="0 0 {W} {H}" font-family="{FONT}">',
         '<defs><pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" '
         f'patternTransform="rotate(45)"><rect width="8" height="8" fill="{th["oh_bg"]}"/>'
