@@ -1,0 +1,43 @@
+# Door schedule for one semester.  Run:  python3 door_schedule.py spring2027.yaml
+#
+# days:  MWF, MW, TR, TTh, T/Th, Tue/Thu ... all work
+# time:  "12:30pm-1:50pm", "1230-1350", "1:00-3:00pm" ... all work
+#        (or use separate start: / end: keys)
+# A course with  online: true  or no days goes in the ONLINE banner.
+
+term: Spring 2027
+name: Dr. Griffin
+office: BO 124F
+email: terry.griffin@msutexas.edu
+phone: 940.397.4439
+theme: navy                 # msu | navy
+
+courses:
+  - num: CMPS 1023
+    title: The Digital Culture
+    online: true
+  - num: CMPS 2143
+    title: Object-Oriented Programming
+    days: TR
+    time: 1230-1350
+    room: BO 103
+  - num: CMPS 3013
+    title: Adv Structures & Algorithms
+    days: MW
+    time: 3:30pm-4:50pm
+    room: BO 313
+  - num: CMPS 4443
+    title: "TopPltFrmDev: MobileAppDev"   # quotes because of the colon
+    days: TTh
+    time: 11:00am-12:20pm
+    room: BO 103
+
+office_hours:              # optional per slot:  badge: TBD
+  - {days: MW, time: 1:00pm-3:00pm}
+  - {days: T/Th, time: 1400-1500}
+
+# Optional extras (defaults shown):
+# grid: {start: 8am, end: 5pm, step: 30}
+# title: "Custom title instead of <name>'s <term> Schedule and Office Hours"
+# online_note: Internet course — no scheduled meeting time. ...
+# footer: Schedule subject to change · Office hours also available by appointment
